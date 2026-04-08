@@ -1,0 +1,46 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "User profile information",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "description": "Unique identifier for the user" },
+        "name": { "type": "string", "description": "Full name of the user" },
+        "email": { "type": "string", "format": "email", "description": "Email address of the user" },
+        "role": { "type": "string", "enum": ["admin", "client"], "description": "User role" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "When the user account was created" }
+      },
+      "required": ["uid", "email", "role"]
+    },
+    "Purchase": {
+      "title": "Purchase",
+      "description": "Record of a product purchase",
+      "type": "object",
+      "properties": {
+        "purchaseId": { "type": "string", "description": "Unique identifier for the purchase" },
+        "userId": { "type": "string", "description": "UID of the user who made the purchase" },
+        "productId": { "type": "string", "description": "ID of the product purchased" },
+        "status": { "type": "string", "enum": ["pending", "paid", "overdue", "cancelled", "expired"], "description": "Payment status" },
+        "amount": { "type": "number", "description": "Amount paid" },
+        "paymentMethod": { "type": "string", "description": "Method used for payment" },
+        "paymentLink": { "type": "string", "description": "Link to Asaas payment page" },
+        "asaasPaymentId": { "type": "string", "description": "ID of the payment in Asaas" },
+        "paymentDate": { "type": "string", "format": "date-time", "description": "When the payment was confirmed" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "When the purchase was initiated" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "When the purchase status was last updated" }
+      },
+      "required": ["purchaseId", "productId", "status", "amount", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/User" },
+      "description": "User profile documents"
+    },
+    "/purchases/{purchaseId}": {
+      "schema": { "$ref": "#/entities/Purchase" },
+      "description": "Purchase transaction records"
+    }
+  }
+}

@@ -1,0 +1,115 @@
+// ===============================================================
+// Assumed Data Model
+// ===============================================================
+//
+// Collection: users
+// Document ID: {userId}
+// Fields:
+//   - uid: string (required) - Unique identifier for the user
+//   - name: string (optional) - Full name of the user
+//   - email: string (required, email) - Email address of the user
+//   - role: string (required, enum: ['admin', 'client']) - User role
+//   - createdAt: timestamp (optional) - When the user account was created
+//
+// Collection: purchases
+// Document ID: {purchaseId}
+// Fields:
+//   - purchaseId: string (required) - Unique identifier for the purchase
+//   - userId: string (optional) - UID of the user who made the purchase
+//   - productId: string (required) - ID of the product purchased
+//   - status: string (required, enum: ['pending', 'paid', 'overdue', 'cancelled', 'expired']) - Payment status
+//   - amount: number (required) - Amount paid
+//   - paymentMethod: string (optional) - Method used for payment
+//   - paymentLink: string (optional) - Link to Asaas payment page
+//   - asaasPaymentId: string (optional) - ID of the payment in Asaas
+//   - paymentDate: string (optional) - When the payment was confirmed
+//   - createdAt: timestamp (required) - When the purchase was initiated
+//   - updatedAt: timestamp (optional) - When the purchase status was last updated
+//
+// ===============================================================
+
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isAuthenticated() &&
+        (get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin' ||
+         (request.auth.token.email == "webdesignermaykon@gmail.com" && request.auth.token.email_verified == true));
+    }
+
+    function isValidEmail(email) {
+      return email is string && email.matches("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$");
+    }
+
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    // ===============================================================
+    // Domain Validators
+    // ===============================================================
+
+    function isValidUser(data) {
+      return hasOnlyAllowedFields(['uid', 'name', 'email', 'role', 'createdAt']) &&
+             data.uid is string && data.uid.size() > 0 && data.uid.size() < 128 &&
+             data.email is string && isValidEmail(data.email) &&
+             data.role in ['admin', 'client'] &&
+             (data.name == null || (data.name is string && data.name.size() < 100));
+    }
+
+    function isValidPurchase(data) {
+      return hasOnlyAllowedFields(['purchaseId', 'userId', 'productId', 'status', 'amount', 'paymentMethod', 'paymentLink', 'asaasPaymentId', 'paymentDate', 'createdAt', 'updatedAt']) &&
+             data.purchaseId is string && data.purchaseId.size() > 0 && data.purchaseId.size() < 100 &&
+             data.productId is string && data.productId.size() > 0 && data.productId.size() < 100 &&
+             data.status in ['pending', 'paid', 'overdue', 'cancelled', 'expired'] &&
+             data.amount is number && data.amount >= 0 &&
+             (data.userId == null || (data.userId is string && data.userId.size() < 128)) &&
+             (data.paymentMethod == null || (data.paymentMethod is string && data.paymentMethod.size() < 50)) &&
+             (data.paymentLink == null || (data.paymentLink is string && data.paymentLink.size() < 1000));
+    }
+
+    // ===============================================================
+    // Rules
+    // ===============================================================
+
+    match /users/{userId} {
+      allow read: if isOwner(userId) || isAdmin();
+      allow create: if isAuthenticated() && isValidUser(request.resource.data) && 
+                      ((isOwner(userId) && request.resource.data.role == 'client') || isAdmin());
+      allow update: if isAuthenticated() && isValidUser(request.resource.data) && 
+                      ((isOwner(userId) && request.resource.data.role == resource.data.role && areImmutableFieldsUnchanged(['uid', 'createdAt'])) || isAdmin());
+    }
+
+    match /purchases/{purchaseId} {
+      allow read: if isAdmin() || (isAuthenticated() && resource.data.userId == request.auth.uid);
+      allow create: if isAuthenticated() && isValidPurchase(request.resource.data) && 
+                      (request.resource.data.userId == request.auth.uid || isAdmin());
+      allow update: if isAdmin() || (isAuthenticated() && resource.data.userId == request.auth.uid && 
+                      isValidPurchase(request.resource.data) && 
+                      areImmutableFieldsUnchanged(['purchaseId', 'userId', 'productId', 'amount', 'createdAt']) &&
+                      (resource.data.status == 'pending' && request.resource.data.status == 'paid'));
+    }
+
+    // Default deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
